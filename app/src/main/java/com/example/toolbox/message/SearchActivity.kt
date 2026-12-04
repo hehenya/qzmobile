@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -38,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.rememberAsyncImagePainter
 import com.example.toolbox.TokenManager
 import com.example.toolbox.ui.theme.ToolBoxTheme
+import kotlinx.coroutines.delay
 
 class SearchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +66,18 @@ fun SearchScreen(token: String, onBack: () -> Unit) {
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
+    // 输入内容变化即请求一次（350ms 防抖），清空时清掉结果
+    LaunchedEffect(inputText) {
+        val keyword = inputText.trim()
+        if (keyword.isEmpty()) {
+            viewModel.clear()
+            return@LaunchedEffect
+        }
+        delay(350)
+        viewModel.search(keyword)
+        viewModel.searchMessages(keyword)
+    }
+
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
             .collect { lastVisibleIndex ->
@@ -81,6 +96,7 @@ fun SearchScreen(token: String, onBack: () -> Unit) {
                         onValueChange = { inputText = it },
                         placeholder = { Text("搜索...") },
                         singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surface,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -89,9 +105,8 @@ fun SearchScreen(token: String, onBack: () -> Unit) {
                         ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
+                            // 结果已由输入变化实时请求，这里只收起键盘
                             focusManager.clearFocus()
-                            viewModel.search(inputText)
-                            viewModel.searchMessages(inputText)
                         }),
                         trailingIcon = {
                             if (inputText.isNotEmpty()) {
@@ -100,7 +115,10 @@ fun SearchScreen(token: String, onBack: () -> Unit) {
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .shadow(2.dp, RoundedCornerShape(24.dp))
                     )
                 },
                 navigationIcon = {

@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
@@ -220,25 +221,35 @@ DisposableEffect(lifecycle) {
     val topBarHeight = with(LocalDensity.current) { topBarHeightPx.toDp() }
     // 顶栏按钮整体包一个玻璃胶囊（参考项目 actions 的做法）
     val glassPill: Modifier = if (liquidGlassEnabled) {
-        Modifier.glassControl(
-            shape = CircleShape,
-            liquidBackdrop = contentBackdrop,
-            hazeState = hazeState,
-            useGlassBar = true
-        )
+        Modifier
+            .shadow(2.dp, CircleShape)
+            .glassControl(
+                shape = CircleShape,
+                liquidBackdrop = contentBackdrop,
+                hazeState = hazeState,
+                useGlassBar = true
+            )
     } else {
         Modifier
+            .shadow(2.dp, CircleShape)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
     }
     // 搜索/添加胶囊单独构建，避免与菜单按钮共用同一份交互状态
     val glassActionsPill: Modifier = if (liquidGlassEnabled) {
-        Modifier.glassControl(
-            shape = CircleShape,
-            liquidBackdrop = contentBackdrop,
-            hazeState = hazeState,
-            useGlassBar = true
-        )
+        Modifier
+            .shadow(2.dp, CircleShape)
+            .glassControl(
+                shape = CircleShape,
+                liquidBackdrop = contentBackdrop,
+                hazeState = hazeState,
+                useGlassBar = true
+            )
     } else {
         Modifier
+            .shadow(2.dp, CircleShape)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
     }
 
     val isOffline by viewModel.isOffline.collectAsState()
@@ -834,13 +845,14 @@ private fun ConversationSearchHeader(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onSearchClick)
+            shadowElevation = 2.dp,
+            modifier = Modifier.weight(1f)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(onClick = onSearchClick)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -907,9 +919,12 @@ fun SwipeableRow(
         )
     }
 
+    val cardShape = RoundedCornerShape(16.dp)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
             .height(IntrinsicSize.Min)
     ) {
         // 右侧删除按钮（参考项目样式：圆角容器 + 图标 + 文字，errorContainer 配色）
@@ -946,8 +961,11 @@ fun SwipeableRow(
             }
         }
 
-        // 前景内容
+        // 前景内容（圆角卡片，阴影跟随圆角）
         Surface(
+            shape = cardShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }

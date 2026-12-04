@@ -92,8 +92,13 @@ class SearchViewModel(private val token: String) : ViewModel() {
 
     private val client = OkHttpClient()
 
+    // 实时搜索的请求序号：只接受最后一次请求的结果，避免慢请求覆盖新结果
+    private var chatRequestId = 0
+    private var messageRequestId = 0
+
     fun search(keyword: String, chatType: Int? = null) {
         if (keyword.isBlank()) return
+        val requestId = ++chatRequestId
         viewModelScope.launch {
             _uiState.update { it.copy(query = keyword, isLoading = true, error = null, results = emptyList(), isMessageSearch = false) }
             try {
@@ -113,19 +118,23 @@ class SearchViewModel(private val token: String) : ViewModel() {
                     val body = response.body?.string() ?: ""
                     AppJson.json.decodeFromString<SearchResponse>(body)
                 }
+                if (requestId != chatRequestId) return@launch
                 if (result.success) {
                     _uiState.update { it.copy(results = result.chats, isLoading = false, pagination = result.pagination, hasMore = result.pagination?.hasNext ?: false) }
                 } else {
                     _uiState.update { it.copy(isLoading = false, error = result.message ?: "搜索失败") }
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
+                if (requestId == chatRequestId) {
+                    _uiState.update { it.copy(isLoading = false, error = e.message) }
+                }
             }
         }
     }
 
     fun searchMessages(keyword: String, chatType: Int? = null) {
         if (keyword.isBlank()) return
+        val requestId = ++messageRequestId
         viewModelScope.launch {
             _uiState.update { it.copy(query = keyword, isLoading = true, error = null, messageResults = emptyList(), isMessageSearch = true) }
             try {
@@ -146,13 +155,16 @@ class SearchViewModel(private val token: String) : ViewModel() {
                     val body = response.body?.string() ?: ""
                     AppJson.json.decodeFromString<MessageSearchResponse>(body)
                 }
+                if (requestId != messageRequestId) return@launch
                 if (result.success) {
                     _uiState.update { it.copy(messageResults = result.messages, isLoading = false, pagination = result.pagination, hasMore = result.pagination?.hasNext ?: false) }
                 } else {
                     _uiState.update { it.copy(isLoading = false, error = result.message ?: "搜索失败") }
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, error = e.message) }
+                if (requestId == messageRequestId) {
+                    _uiState.update { it.copy(isLoading = false, error = e.message) }
+                }
             }
         }
     }
@@ -212,6 +224,13 @@ class SearchViewModel(private val token: String) : ViewModel() {
                 _uiState.update { it.copy(isLoadingMore = false, error = e.message) }
             }
         }
+    }
+    /** 清空输入时重置搜索结果 */
+    fun clear() {
+        // 让还在路上的请求作废
+        chatRequestId++
+        messageRequestId++
+        _uiState.value = SearchUiState()
     }
 }
 
