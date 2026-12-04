@@ -355,6 +355,28 @@ fun SettingsScreen(
 
             item {
                 SettingsGroup(
+                    title = "网络",
+                    items = listOf(
+                        {
+                            SettingsItemCell(
+                                icon = Icons.Default.Link,
+                                title = "WebSocket 管理",
+                                subtitle = "查看连接状态、启用开关与重启连接",
+                                onClick = {
+                                    val intent = Intent(
+                                        context,
+                                        WebSocketControlActivity::class.java
+                                    )
+                                    context.startActivity(intent)
+                                }
+                            )
+                        }
+                    )
+                )
+            }
+
+            item {
+                SettingsGroup(
                     title = "外观",
                     items = listOf(
                         {

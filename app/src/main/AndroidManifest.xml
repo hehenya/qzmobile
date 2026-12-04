@@ -111,6 +111,9 @@
             android:name=".settings.AppearanceActivity"
             android:exported="false" />
         <activity
+            android:name=".settings.WebSocketControlActivity"
+            android:exported="false" />
+        <activity
             android:name=".settings.BubbleStyleActivity"
             android:exported="false" />
         <activity android:name=".message.AnnouncementDetailActivity" android:exported="false" />

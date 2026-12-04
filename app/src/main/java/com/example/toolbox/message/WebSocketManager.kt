@@ -61,6 +61,28 @@ class WebSocketManager internal constructor() {
     private val _authState = MutableStateFlow(false)
     val authState: StateFlow<Boolean> = _authState.asStateFlow()
 
+    // 连接状态（供设置页 WebSocket 管理显示"连接正常/已断开"）
+    private val _connectionState = MutableStateFlow(false)
+    val connectionState: StateFlow<Boolean> = _connectionState.asStateFlow()
+
+    /** 手动重连：断开当前连接后立即用同一 token 重新连接 */
+    fun manualReconnect() {
+        val token = currentToken
+        disconnect()
+        if (!token.isNullOrBlank()) connect(token)
+    }
+
+    /** WebSocket 总开关（设置项，关闭后不再连接；重启应用生效） */
+    private fun isWsEnabled(): Boolean {
+        return try {
+            com.example.toolbox.MyApplication.instance
+                .getSharedPreferences("app_preferences", android.content.Context.MODE_PRIVATE)
+                .getBoolean("ws_enabled", true)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     private val observers = mutableListOf<(type: String, chatId: String, chatType: Int, message: Message) -> Unit>()
 
     fun addObserver(observer: (type: String, chatId: String, chatType: Int, message: Message) -> Unit) {
@@ -92,6 +114,12 @@ class WebSocketManager internal constructor() {
     }
 
     fun connect(token: String) {
+        // 设置中关闭 WebSocket 后不再建立连接
+        if (!isWsEnabled()) {
+            Log.d("WS", "WebSocket 已在设置中关闭，跳过连接")
+            return
+        }
+
         if (socket?.connected() == true && currentToken == token) {
             Log.d("WS", "已经连接，复用现有连接")
             return
@@ -124,6 +152,7 @@ class WebSocketManager internal constructor() {
             
             socket?.on(Socket.EVENT_CONNECT) {
                 Log.d("WS", "连接成功")
+                _connectionState.value = true
                 authenticate()
                 heartbeatHandler?.post(heartbeatRunnable)
                 _authState.value = false
@@ -131,10 +160,12 @@ class WebSocketManager internal constructor() {
 
             socket?.on(Socket.EVENT_DISCONNECT) {
                 _authState.value = false
+                _connectionState.value = false
             }
 
             socket?.on(Socket.EVENT_CONNECT_ERROR) {
                 Log.e("WS", "连接失败: ${it.firstOrNull()}")
+                _connectionState.value = false
             }
 
             socket?.on("auth_success") {
@@ -316,6 +347,7 @@ class WebSocketManager internal constructor() {
     }
 
     fun disconnect() {
+        _connectionState.value = false
         heartbeatHandler?.removeCallbacks(heartbeatRunnable)
         heartbeatThread?.quitSafely()
         heartbeatThread = null

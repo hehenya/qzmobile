@@ -5,12 +5,18 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import com.example.toolbox.message.SearchActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,12 +25,16 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,11 +70,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +83,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +99,12 @@ import com.example.toolbox.TokenManager
 import com.example.toolbox.data.Friend
 import com.example.toolbox.mine.notice.FriendRequestActivity
 import com.example.toolbox.mine.notice.snapshotFlow
+import com.example.toolbox.ui.theme.LocalLiquidGlassEnabled
+import com.example.toolbox.ui.theme.liquidglass.glassControl
 import com.example.toolbox.utils.UserAvatar
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -194,102 +212,58 @@ DisposableEffect(lifecycle) {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = { Text(if (isAuth) "会话" else "连接中...") },
-                navigationIcon = {
-                    IconButton(onClick = { onMenuClick() }) {
-                        Icon(Icons.Default.Menu, contentDescription = "菜单")
-                    }
-                },
-                actions = {
-                    if (token != "null") {
-                        IconButton(onClick = {
-                            context.startActivity(Intent(context, SearchActivity::class.java))
-                        }) {
-                            Icon(Icons.Default.Search, contentDescription = "搜索")
-                        }
-                        Box {
-                            IconButton(onClick = { groupViewModel.showDropdownMenu() }) {
-                                Icon(Icons.Default.Add, contentDescription = "添加")
-                            }
-                            DropdownMenu(
-                                expanded = groupUiState.showDropdownMenu,
-                                onDismissRequest = { groupViewModel.hideDropdownMenu() }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("请求列表") },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.PersonAdd, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        groupViewModel.hideDropdownMenu()
-                                        val intent = Intent(context, FriendRequestActivity::class.java)
-                                        context.startActivity(intent)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("创建群聊") },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.GroupAdd, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        groupViewModel.showCreateDialog()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("加入会话") },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Group, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        groupViewModel.hideDropdownMenu()
-                                        context.startActivity(Intent(context, JoinConversationActivity::class.java))
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    
-                    if (mainViewModel != null) {
-                        val userInfo by mainViewModel.userInfo.collectAsState()
-                        UserAvatar(
-                            avatarUrl = userInfo.avatar,
-                            userId = userInfo.id
-                        )
-                    }
-                }
-            )
-            val isOffline by viewModel.isOffline.collectAsState()
+    // ===== 液态玻璃顶栏（与参考项目 StyledScaffold 的顶栏一致）=====
+    val hazeState = remember { HazeState() }
+    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val contentBackdrop = if (liquidGlassEnabled) rememberLayerBackdrop() else null
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val topBarHeight = with(LocalDensity.current) { topBarHeightPx.toDp() }
+    // 顶栏按钮整体包一个玻璃胶囊（参考项目 actions 的做法）
+    val glassPill: Modifier = if (liquidGlassEnabled) {
+        Modifier.glassControl(
+            shape = CircleShape,
+            liquidBackdrop = contentBackdrop,
+            hazeState = hazeState,
+            useGlassBar = true
+        )
+    } else {
+        Modifier
+    }
+    // 搜索/添加胶囊单独构建，避免与菜单按钮共用同一份交互状态
+    val glassActionsPill: Modifier = if (liquidGlassEnabled) {
+        Modifier.glassControl(
+            shape = CircleShape,
+            liquidBackdrop = contentBackdrop,
+            hazeState = hazeState,
+            useGlassBar = true
+        )
+    } else {
+        Modifier
+    }
 
-            if (isOffline) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(0.dp),
-                    color = Color(0xFFE53935)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            "没有网络连接！请检查网络配置",
-                            fontSize = 14.sp,
-                            color = Color.White
-                        )
+    val isOffline by viewModel.isOffline.collectAsState()
+    // 列表滚动后（搜索入口滚出屏幕）才在顶栏显示搜索图标，和参考项目一致
+    val showSearchInTopBar by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        // ===== 内容层：顶栏是它的兄弟节点，玻璃从这里采样（避免渲染环）=====
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (contentBackdrop != null) {
+                        Modifier.layerBackdrop(contentBackdrop)
+                    } else {
+                        Modifier
                     }
-                }
-            }
+                )
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 PullToRefreshBox(
                     isRefreshing = uiState.isRefreshing,
@@ -298,8 +272,50 @@ DisposableEffect(lifecycle) {
                 ) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = topBarHeight + 8.dp)
                     ) {
+                        item(key = "searchHeader") {
+                            ConversationSearchHeader(
+                                onSearchClick = {
+                                    context.startActivity(
+                                        Intent(context, SearchActivity::class.java)
+                                    )
+                                }
+                            )
+                        }
+
+                        if (isOffline) {
+                            item(key = "offlineBanner") {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color(0xFFE53935)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Warning,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            "没有网络连接！请检查网络配置",
+                                            fontSize = 14.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(uiState.friends, key = { "${it.id}_${refreshKey}" }) { friend ->
                             SwipeableRow(
                                 onDelete = {
@@ -345,6 +361,128 @@ DisposableEffect(lifecycle) {
                     Text(
                         text = "暂无私信",
                         modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
+        }
+
+        // ===== 液态玻璃顶栏 =====
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .zIndex(1f)
+                .onSizeChanged { topBarHeightPx = it.height }
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 菜单按钮（玻璃圆）
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .then(glassPill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButton(onClick = { onMenuClick() }) {
+                        Icon(Icons.Default.Menu, contentDescription = "菜单")
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Text(
+                    text = if (isAuth) "会话" else "连接中...",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                )
+
+                if (token != "null") {
+                    // 搜索 + 添加：整体一个玻璃胶囊（参考项目 actions 布局）
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .then(glassActionsPill),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        AnimatedVisibility(
+                            visible = showSearchInTopBar,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            IconButton(onClick = {
+                                context.startActivity(Intent(context, SearchActivity::class.java))
+                            }) {
+                                Icon(Icons.Default.Search, contentDescription = "搜索")
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { groupViewModel.showDropdownMenu() }) {
+                                Icon(Icons.Default.Add, contentDescription = "添加")
+                            }
+                            DropdownMenu(
+                                expanded = groupUiState.showDropdownMenu,
+                                onDismissRequest = { groupViewModel.hideDropdownMenu() }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("请求列表") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.PersonAdd, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        groupViewModel.hideDropdownMenu()
+                                        val intent = Intent(context, FriendRequestActivity::class.java)
+                                        context.startActivity(intent)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("创建群聊") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.GroupAdd, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        groupViewModel.showCreateDialog()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("加入会话") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Group, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        groupViewModel.hideDropdownMenu()
+                                        context.startActivity(Intent(context, JoinConversationActivity::class.java))
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (mainViewModel != null) {
+                    val userInfo by mainViewModel.userInfo.collectAsState()
+                    UserAvatar(
+                        avatarUrl = userInfo.avatar,
+                        userId = userInfo.id
                     )
                 }
             }
@@ -680,6 +818,48 @@ fun FriendItem(friend: Friend, viewModel: MessageViewModel, refreshKey: Long) {
         }
     }
 }
+/**
+ * 会话列表顶部的搜索入口（样式与参考项目 ConversationSearchHeader 一致）
+ */
+@Composable
+private fun ConversationSearchHeader(
+    onSearchClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onSearchClick)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "搜索&发现",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun SwipeableRow(
     onDelete: () -> Unit,

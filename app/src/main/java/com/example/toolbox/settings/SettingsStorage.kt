@@ -29,6 +29,16 @@ class SettingsStorage(private val context: Context) {
         prefs[KEY_BUBBLE_CORNER_RADIUS] ?: 16f
     }
 
+    // ========== WebSocket 管理 ==========
+    private val appPrefs
+        get() = context.getSharedPreferences("app_preferences", Context.MODE_PRIVATE)
+
+    fun getWsEnabled(): Boolean = appPrefs.getBoolean("ws_enabled", true)
+
+    fun setWsEnabled(value: Boolean) {
+        appPrefs.edit().putBoolean("ws_enabled", value).apply()
+    }
+
     suspend fun getBubbleCornerRadius(): Float {
         return context.dataStore.data.first()[KEY_BUBBLE_CORNER_RADIUS] ?: 16f
     }
