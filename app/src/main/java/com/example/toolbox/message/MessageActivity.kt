@@ -66,6 +66,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,6 +77,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1760,6 +1764,10 @@ fun MessageDetailScreen(
                 val emojiPanelVisible by viewModel.emojiPanelVisible.collectAsState()
                 val emojis by viewModel.emojis.collectAsState()
                 val isLoadingEmojis by viewModel.isLoadingEmojis.collectAsState()
+                // 表情面板切回键盘时用于重新聚焦输入框
+                val inputFocusRequester = remember { FocusRequester() }
+                val focusManager = LocalFocusManager.current
+                val keyboardController = LocalSoftwareKeyboardController.current
                 val liquidGlassEnabled = LocalLiquidGlassEnabled.current
                 // 输入栏圆角调大（28dp），更接近参考项目的圆润观感
                 val bottomBarShape = RoundedCornerShape(28.dp)
@@ -1886,29 +1894,45 @@ fun MessageDetailScreen(
                         isUploading = isUploading,
                         uploadProgress = uploadProgress,
                         onCancelUpload = { viewModel.cancelUpload() },
-                        onEmojiClick = { viewModel.toggleEmojiPanel() },
+                        onEmojiClick = {
+                            if (emojiPanelVisible) {
+                                // 表情面板展开时点击图标：收起面板并切回键盘
+                                viewModel.hideEmojiPanel()
+                                inputFocusRequester.requestFocus()
+                                keyboardController?.show()
+                            } else {
+                                // 展开表情面板：收起键盘
+                                viewModel.toggleEmojiPanel()
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                            }
+                        },
                         hasScheduled = uiState.hasScheduled,
                         onScheduledListClick = { showScheduledList = true },
                         showScheduleMenu = showScheduleMenu,
                         onShowScheduleMenuChange = { showScheduleMenu = it },
                         onScheduleMenuConfirm = { showTimePicker = true },
-                        hazeState = hazeState
+                        hazeState = hazeState,
+                        isEmojiPanelVisible = emojiPanelVisible,
+                        focusRequester = inputFocusRequester
                     )
-                    } // 关闭 胶囊内 Column（编辑提示 + 输入框纵向排列）
-                }
-
-                AnimatedVisibility(
-                    visible = emojiPanelVisible,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    EmojiPanel(
-                        emojis = emojis,
-                        isLoading = isLoadingEmojis,
-                        onEmojiClick = { viewModel.sendEmoji(it) },
-                        onEmojiLongPress = { viewModel.deleteEmoji(it) },
-                        modifier = Modifier.height(260.dp)
-                    )
+                    // 表情面板渲染在输入框（玻璃胶囊）内部，与参考项目一致
+                    AnimatedVisibility(
+                        visible = emojiPanelVisible,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        EmojiPanel(
+                            emojis = emojis,
+                            isLoading = isLoadingEmojis,
+                            onEmojiClick = { viewModel.sendEmoji(it) },
+                            onEmojiLongPress = { viewModel.deleteEmoji(it) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp)
+                        )
+                    }
+                    } // 关闭 胶囊内 Column（编辑提示 + 输入框 + 表情面板）
                 }
             }
         }
@@ -3228,7 +3252,9 @@ fun MessageInput(
     showScheduleMenu: Boolean,
     onShowScheduleMenuChange: (Boolean) -> Unit,
     onScheduleMenuConfirm: () -> Unit,
-    hazeState: HazeState
+    hazeState: HazeState,
+    isEmojiPanelVisible: Boolean = false,
+    focusRequester: FocusRequester? = null
 ) {
     var showAttachmentMenu by remember { mutableStateOf(false) }
     val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3282,7 +3308,12 @@ fun MessageInput(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onEmojiClick, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Face, contentDescription = "表情", tint = iconTint)
+                // 表情面板展开时显示键盘图标，点击可切回键盘（与参考项目一致）
+                Icon(
+                    imageVector = if (isEmojiPanelVisible) Icons.Default.Keyboard else Icons.Default.Mood,
+                    contentDescription = if (isEmojiPanelVisible) "切换到键盘" else "表情",
+                    tint = iconTint
+                )
             }
 
             BasicTextField(
@@ -3298,7 +3329,8 @@ fun MessageInput(
                     .padding(horizontal = 4.dp)
                     .fillMaxWidth()
                     .heightIn(max = 144.dp)
-                    .defaultMinSize(minHeight = 40.dp),
+                    .defaultMinSize(minHeight = 40.dp)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
                 minLines = 1,
                 maxLines = 5,
                 decorationBox = { innerTextField ->

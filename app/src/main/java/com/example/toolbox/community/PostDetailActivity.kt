@@ -57,6 +57,11 @@ import com.example.toolbox.TokenManager
 import com.example.toolbox.data.community.LocalEditRecord
 import com.example.toolbox.data.community.MessageInfo
 import com.example.toolbox.ui.theme.ToolBoxTheme
+import com.example.toolbox.ui.theme.LocalLiquidGlassEnabled
+import com.example.toolbox.ui.theme.liquidglass.glassControl
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -201,6 +206,14 @@ fun PostDetailScreen(
     var showImageViewer by remember { mutableStateOf(false) }
     var imageViewerUrls by remember { mutableStateOf<List<String>>(emptyList()) }
     var imageViewerInitialPage by remember { mutableIntStateOf(0) }
+
+    // 液态玻璃：评论底部栏跟随全局开关与模糊强度；关闭时保持原来的实心样式
+    val glassPrefs = remember { context.getSharedPreferences("app_preferences", Context.MODE_PRIVATE) }
+    val liquidGlassEnabled = glassPrefs.getBoolean("liquid_glass_enabled", true)
+    val liquidGlassBlur = glassPrefs.getFloat("liquid_glass_blur", 3f)
+    val hazeState = remember { HazeState() }
+    val liquidBackdrop = if (liquidGlassEnabled) rememberLayerBackdrop() else null
+    val commentBarShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     LaunchedEffect(refreshTrigger) {
         if (refreshTrigger > 0) {
@@ -437,11 +450,33 @@ fun PostDetailScreen(
             )
         },
         bottomBar = {
+            // 跟随全局模糊强度设置
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.example.toolbox.ui.theme.LocalLiquidGlassBlur provides liquidGlassBlur
+            ) {
             Surface(
-                shadowElevation = 8.dp,
-                tonalElevation = 3.dp,
+                shadowElevation = if (liquidGlassEnabled) 0.dp else 8.dp,
+                tonalElevation = if (liquidGlassEnabled) 0.dp else 3.dp,
+                color = if (liquidGlassEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (liquidGlassEnabled) {
+                                Modifier.glassControl(
+                                    shape = commentBarShape,
+                                    liquidBackdrop = liquidBackdrop,
+                                    hazeState = hazeState,
+                                    useGlassBar = true,
+                                    isInteractive = false
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -519,13 +554,16 @@ fun PostDetailScreen(
                         }
                     }
                 }
+                } // 关闭玻璃容器 Box
             }
+            } // 关闭 CompositionLocalProvider
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxSize()
+                .then(if (liquidBackdrop != null) Modifier.layerBackdrop(liquidBackdrop) else Modifier)
         ) {
             if (uiState.error != null) {
                 Column(

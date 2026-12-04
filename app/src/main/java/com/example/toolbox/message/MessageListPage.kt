@@ -91,6 +91,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
@@ -682,30 +684,42 @@ fun SwipeableRow(
     onDelete: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    var offsetX by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val deleteWidth = 80.dp
-    val deleteWidthPx = with(LocalDensity.current) { deleteWidth.toPx() }
-    // 超过1.5倍宽度自动触发删除
-    val autoDeleteThreshold = deleteWidthPx * 1.5f
+    val deleteWidthPx = with(density) { deleteWidth.toPx() }
+    // 用 Animatable 承载偏移，松手时弹簧回弹/吸附（参考项目手感）
+    val offsetX = remember { Animatable(0f) }
+
+    fun settle() {
+        val target = if (offsetX.value < -deleteWidthPx / 2f) -deleteWidthPx else 0f
+        scope.launch { offsetX.animateTo(target, spring(stiffness = 900f)) }
+    }
 
     // 删除确认弹窗
     if (showDeleteConfirm) {
         AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false; offsetX = 0f },
+            onDismissRequest = {
+                showDeleteConfirm = false
+                scope.launch { offsetX.animateTo(0f) }
+            },
             title = { Text("删除会话") },
             text = { Text("确定要删除这个会话吗？") },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
-                    offsetX = 0f
+                    scope.launch { offsetX.animateTo(0f) }
                     onDelete()
                 }) {
                     Text("确定", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false; offsetX = 0f }) {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    scope.launch { offsetX.animateTo(0f) }
+                }) {
                     Text("取消")
                 }
             }
@@ -715,70 +729,69 @@ fun SwipeableRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min) // 让背景高度跟随内容
+            .height(IntrinsicSize.Min)
     ) {
-        // 红色背景 + 垃圾桶
-        Box(
+        // 右侧删除按钮（参考项目样式：圆角容器 + 图标 + 文字，errorContainer 配色）
+        Row(
             modifier = Modifier
-                .matchParentSize()
-                .background(Color.Red)
-                .clickable {
-                    // 点击垃圾桶区域时，如果已完全展开则弹确认框
-                    if (offsetX <= -deleteWidthPx + 1f) {
-                        showDeleteConfirm = true
-                    }
-                },
-            contentAlignment = Alignment.CenterEnd
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .width(deleteWidth)
         ) {
-            Icon(
-                Icons.Filled.Delete,
-                contentDescription = "删除",
-                tint = Color.White,
-                modifier = Modifier.padding(end = 24.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .clickable {
+                        scope.launch { offsetX.animateTo(-deleteWidthPx) }
+                        showDeleteConfirm = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = "删除",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
         }
 
         // 前景内容
-// 前景内容
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offsetX.roundToInt(), 0) }
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null
-                ) {
-                    // 点击内容区域时回弹
-                    if (offsetX < 0) {
-                        offsetX = 0f
-                        showDeleteConfirm = false
-                    }
-                }
-                .pointerInput(Unit) {
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .pointerInput(deleteWidthPx) {
                     detectHorizontalDragGestures(
-                        onDragStart = {
-                            // 新拖动开始时先回弹
-                            if (offsetX < 0) offsetX = 0f
-                        },
-                        onDragEnd = {
-                            when {
-                                offsetX < -autoDeleteThreshold -> {
-                                    showDeleteConfirm = true
-                                }
-                                offsetX < -deleteWidthPx / 2 -> {
-                                    offsetX = -deleteWidthPx
-                                }
-                                else -> {
-                                    offsetX = 0f
-                                }
+                        onDragStart = { },
+                        onDragEnd = { settle() },
+                        onDragCancel = { scope.launch { offsetX.animateTo(0f, spring()) } },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                offsetX.snapTo(
+                                    (offsetX.value + dragAmount)
+                                        .coerceIn(-deleteWidthPx * 1.6f, 0f)
+                                )
                             }
-                        },
-                        onDragCancel = { offsetX = 0f },
-                        onHorizontalDrag = { _, dragAmount ->
-                            val newOffset = (offsetX + dragAmount).coerceIn(-autoDeleteThreshold * 1.2f, 0f)
-                            offsetX = newOffset
                         }
                     )
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    // 点击内容区域：已滑开则收起
+                    if (offsetX.value < 0f) scope.launch { offsetX.animateTo(0f) }
                 }
         ) {
             content()
