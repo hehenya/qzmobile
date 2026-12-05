@@ -1106,6 +1106,8 @@ fun MessageDetailScreen(
 
     val recallDialog by viewModel.recallDialog.collectAsState()
     val listState = rememberLazyListState()
+    // 消息列表区域高度（浮动头像定位要用）
+    var messageListHeightPx by remember { mutableIntStateOf(0) }
     var showScrollToBottom by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableIntStateOf(0) }
     var showImageViewer by remember { mutableStateOf(false) }
@@ -1393,7 +1395,7 @@ fun MessageDetailScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-
+                    .onSizeChanged { messageListHeightPx = it.height }
             ) {
                 PullToRefreshBox(
                     isRefreshing = uiState.isRefreshing,
@@ -1495,7 +1497,8 @@ fun MessageDetailScreen(
                                     },
                                     onReply = { viewModel.setReplyTo(message) },
                                     isAdmin = uiState.isAdmin,
-                                    showAvatar = shouldShowItemAvatar,
+                                    // 头像统一交给 FloatingAvatarsLayer 绘制（与参考项目一致）
+                                    showAvatar = false,
                                     isOlderSameSender = isOlderSameSender,
                                     isNewerSameSender = isNewerSameSender,
                                     isLastFromSender = isLastFromSender, 
@@ -1600,44 +1603,80 @@ fun MessageDetailScreen(
                     )
                 }
 
-                if (showFloatingAvatar && !shouldHideFloating.value) {
-                    AsyncImage(
-                        model = floatingAvatarUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .align(if (floatingAvatarIsMine) Alignment.BottomEnd else Alignment.BottomStart)
-                            .padding(start = 8.dp, end = 8.dp, bottom = bottomPaddingForList)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .combinedClickable(
-                                onClick = {
-                                    topVisibleMessage?.senderId?.let { senderId ->
-                                        val intent =
-                                            Intent(context, UserInfoActivity::class.java).apply {
-                                                putExtra("userId", senderId)
-                                            }
-                                        context.startActivity(intent)
-                                    }
-                                },
-                                onLongClick = {
-                                    topVisibleMessage?.let { msg ->
-                                        msg.senderId?.let { senderId ->
-                                            val name = msg.displayName
-                                            if (name.isNotBlank()) {
-                                                val newText = if (uiState.inputText.endsWith(" ")) {
-                                                    "${uiState.inputText}@$name "
-                                                } else {
-                                                    "${uiState.inputText} @$name "
-                                                }
-                                                viewModel.updateInputText(newText)
-                                                viewModel.addMentionUser(senderId, name)
-                                            }
-                                        }
-                                    }
+                // ===== 浮动头像层（与参考项目一致：每个发送者分组底部一个头像）=====
+                if (uiState.chatType == 2) {
+                    // 时间（日期）指示器高度：连续消息都带日期时同样要参与头像定位，防止错乱
+                    val dateIndicatorHeightPx = with(density) { 40.dp.toPx() }
+                    FloatingAvatarsLayer(
+                        listState = listState,
+                        messages = uiState.messages,
+                        listHeightPx = messageListHeightPx,
+                        bottomInsetPx = with(density) { listBottomPadding.toPx() },
+                        showMine = false,
+                        dateIndicatorHeightPx = dateIndicatorHeightPx,
+                        onAvatarClick = { message ->
+                            message.senderId?.let { senderId ->
+                                val intent = Intent(context, UserInfoActivity::class.java).apply {
+                                    putExtra("userId", senderId)
                                 }
-                            )
+                                context.startActivity(intent)
+                            }
+                        },
+                        onAvatarLongClick = { message ->
+                            message.senderId?.let { senderId ->
+                                val name = message.displayName
+                                if (name.isNotBlank()) {
+                                    val newText = if (uiState.inputText.endsWith(" ")) {
+                                        "${uiState.inputText}@$name "
+                                    } else {
+                                        "${uiState.inputText} @$name "
+                                    }
+                                    viewModel.updateInputText(newText)
+                                    viewModel.addMentionUser(senderId, name)
+                                }
+                            }
+                        },
+                        modifier = Modifier.matchParentSize()
                     )
+                }
+
+                // ===== 滚动时列表顶部的「月/日」指示器 =====
+                // 只在滑动时出现，位于列表顶部（顶栏/群公告之外），半透明 + 大圆角
+                val isListScrolling by remember {
+                    derivedStateOf { listState.isScrollInProgress }
+                }
+                val scrollingDateText by remember {
+                    derivedStateOf {
+                        val visibleItems = listState.layoutInfo.visibleItemsInfo
+                        // 反序列表：屏幕最上方的是索引最大的可见项
+                        val topIndex = visibleItems.maxByOrNull { it.index }?.index
+                        val topMessage = topIndex?.let { uiState.messages.getOrNull(it) }
+                        val time = topMessage?.sendTime?.takeIf { it > 0 }
+                        time?.let {
+                            SimpleDateFormat("M月d日", Locale.getDefault()).format(Date(it))
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = isListScrolling && scrollingDateText != null && !selectionMode,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        // 位于悬浮顶栏/群公告下方，不进入它们
+                        .padding(top = listTopPadding)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = scrollingDateText.orEmpty(),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 if (uiState.chatType == 2 && uiState.hasAtMessage) {

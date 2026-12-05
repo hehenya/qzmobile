@@ -85,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.ContentScale
@@ -253,6 +254,14 @@ DisposableEffect(lifecycle) {
     }
 
     val isOffline by viewModel.isOffline.collectAsState()
+    // 顶栏图标颜色：浅色模式黑色、深色模式白色
+    val topBarIconTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+        Color.Black
+    } else {
+        Color.White
+    }
+    // 同一时间只允许一个会话行处于滑动展开状态
+    var openSwipeKey by remember { mutableStateOf<String?>(null) }
     // 列表滚动后（搜索入口滚出屏幕）才在顶栏显示搜索图标，和参考项目一致
     val showSearchInTopBar by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
@@ -328,8 +337,13 @@ DisposableEffect(lifecycle) {
                             }
                         }
                         items(uiState.friends, key = { "${it.id}_${refreshKey}" }) { friend ->
+                            val swipeKey = "${friend.type}_${friend.id}"
                             SwipeableRow(
+                                itemKey = swipeKey,
+                                openItemKey = openSwipeKey,
+                                onOpenChange = { openSwipeKey = it },
                                 onDelete = {
+                                    openSwipeKey = null
                                     val chatType = if (friend.type == "group") 2 else 1
                                     viewModel.deleteChat(chatType, friend.id)
                                 }
@@ -410,7 +424,11 @@ DisposableEffect(lifecycle) {
                     contentAlignment = Alignment.Center
                 ) {
                     IconButton(onClick = { onMenuClick() }) {
-                        Icon(Icons.Default.Menu, contentDescription = "菜单")
+                        Icon(
+                            Icons.Default.Menu,
+                            contentDescription = "菜单",
+                            tint = topBarIconTint
+                        )
                     }
                 }
 
@@ -443,12 +461,20 @@ DisposableEffect(lifecycle) {
                             IconButton(onClick = {
                                 context.startActivity(Intent(context, SearchActivity::class.java))
                             }) {
-                                Icon(Icons.Default.Search, contentDescription = "搜索")
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = "搜索",
+                                    tint = topBarIconTint
+                                )
                             }
                         }
                         Box {
                             IconButton(onClick = { groupViewModel.showDropdownMenu() }) {
-                                Icon(Icons.Default.Add, contentDescription = "添加")
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = "添加",
+                                    tint = topBarIconTint
+                                )
                             }
                             DropdownMenu(
                                 expanded = groupUiState.showDropdownMenu,
@@ -874,6 +900,9 @@ private fun ConversationSearchHeader(
 
 @Composable
 fun SwipeableRow(
+    itemKey: String,
+    openItemKey: String?,
+    onOpenChange: (String?) -> Unit,
     onDelete: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -885,9 +914,23 @@ fun SwipeableRow(
     // 用 Animatable 承载偏移，松手时弹簧回弹/吸附（参考项目手感）
     val offsetX = remember { Animatable(0f) }
 
+    // 只允许一行展开：别的行成为当前展开项时，自己收回（参考项目 openItemKey 逻辑）
+    LaunchedEffect(openItemKey) {
+        if (openItemKey != itemKey && offsetX.value != 0f) {
+            offsetX.animateTo(0f, spring())
+        }
+    }
+
     fun settle() {
         val target = if (offsetX.value < -deleteWidthPx / 2f) -deleteWidthPx else 0f
         scope.launch { offsetX.animateTo(target, spring(stiffness = 900f)) }
+        onOpenChange(
+            when {
+                target != 0f -> itemKey
+                openItemKey == itemKey -> null
+                else -> openItemKey
+            }
+        )
     }
 
     // 删除确认弹窗
@@ -895,6 +938,7 @@ fun SwipeableRow(
         AlertDialog(
             onDismissRequest = {
                 showDeleteConfirm = false
+                onOpenChange(null)
                 scope.launch { offsetX.animateTo(0f) }
             },
             title = { Text("删除会话") },
@@ -902,6 +946,7 @@ fun SwipeableRow(
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
+                    onOpenChange(null)
                     scope.launch { offsetX.animateTo(0f) }
                     onDelete()
                 }) {
@@ -911,6 +956,7 @@ fun SwipeableRow(
             dismissButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
+                    onOpenChange(null)
                     scope.launch { offsetX.animateTo(0f) }
                 }) {
                     Text("取消")
@@ -941,6 +987,7 @@ fun SwipeableRow(
                     .fillMaxHeight()
                     .background(MaterialTheme.colorScheme.errorContainer)
                     .clickable {
+                        onOpenChange(itemKey)
                         scope.launch { offsetX.animateTo(-deleteWidthPx) }
                         showDeleteConfirm = true
                     },
@@ -971,7 +1018,10 @@ fun SwipeableRow(
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .pointerInput(deleteWidthPx) {
                     detectHorizontalDragGestures(
-                        onDragStart = { },
+                        onDragStart = {
+                            // 开始滑动这一行时，让其它已展开的行收回
+                            onOpenChange(itemKey)
+                        },
                         onDragEnd = { settle() },
                         onDragCancel = { scope.launch { offsetX.animateTo(0f, spring()) } },
                         onHorizontalDrag = { change, dragAmount ->
@@ -990,7 +1040,10 @@ fun SwipeableRow(
                     indication = null
                 ) {
                     // 点击内容区域：已滑开则收起
-                    if (offsetX.value < 0f) scope.launch { offsetX.animateTo(0f) }
+                    if (offsetX.value < 0f) {
+                        onOpenChange(null)
+                        scope.launch { offsetX.animateTo(0f) }
+                    }
                 }
         ) {
             content()
