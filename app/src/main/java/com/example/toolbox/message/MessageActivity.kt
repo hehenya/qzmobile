@@ -1657,18 +1657,21 @@ fun MessageDetailScreen(
                         }
                     }
                 }
-                AnimatedVisibility(
-                    visible = isListScrolling && scrollingDateText != null && !selectionMode,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        // 位于悬浮顶栏/群公告下方，不进入它们
-                        .padding(top = listTopPadding)
-                ) {
+                // 用透明度动画代替 AnimatedVisibility，避免与外层 ColumnScope 的重载冲突
+                val dateChipAlpha by animateFloatAsState(
+                    targetValue = if (isListScrolling && scrollingDateText != null && !selectionMode) 1f else 0f,
+                    animationSpec = tween(200),
+                    label = "scroll_date_chip_alpha"
+                )
+                if (dateChipAlpha > 0.01f) {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            // 位于悬浮顶栏/群公告下方，不进入它们
+                            .padding(top = listTopPadding)
+                            .graphicsLayer { alpha = dateChipAlpha }
                     ) {
                         Text(
                             text = scrollingDateText.orEmpty(),
