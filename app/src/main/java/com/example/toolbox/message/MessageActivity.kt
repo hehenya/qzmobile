@@ -1753,6 +1753,59 @@ fun MessageDetailScreen(
                     .navigationBarsPadding()
                     .onSizeChanged { inputAreaHeightPx = it.height }
             ) {
+<<<<<<< HEAD
+=======
+                replyTo?.let { repliedMessage ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(32.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(2.dp)
+                                    )
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    repliedMessage.displayName,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    if (repliedMessage.contentType == 7 || repliedMessage.isSticker) "表情消息"
+                                    else if (repliedMessage.content.isEmpty() && repliedMessage.images.isNotEmpty()) "[图片]"
+                                    else if (repliedMessage.content.isEmpty()) "消息"
+                                    else repliedMessage.content,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.clearReplyTo() },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Default.Close, "取消引用", Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+>>>>>>> 98534a590a330b1b40c9d6626d305658e5f0f1b2
                 val emojiPanelVisible by viewModel.emojiPanelVisible.collectAsState()
                 val emojis by viewModel.emojis.collectAsState()
                 val isLoadingEmojis by viewModel.isLoadingEmojis.collectAsState()
@@ -1787,6 +1840,7 @@ fun MessageDetailScreen(
                         )
                 ) {
                     Column {
+<<<<<<< HEAD
                     // 引用/编辑提示行都放进输入栏的玻璃胶囊内部，做成参考项目那种小胶囊条
                     AnimatedVisibility(
                         visible = replyTo != null,
@@ -1844,6 +1898,70 @@ fun MessageDetailScreen(
                                             ) {
                                                 Icon(Icons.Default.Close, "移除", Modifier.size(10.dp), tint = Color.White)
                                             }
+=======
+                    // 编辑消息提示与输入框共用一个玻璃胶囊（参考项目：编辑行在输入栏容器内），纵向排列不重叠
+                    uiState.editingMessage?.let { editingMsg ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "编辑消息",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    editingMsg.content.take(30).ifEmpty { "图片消息" },
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.cancelEditMessage() },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Default.Close, "取消编辑", Modifier.size(16.dp))
+                            }
+                        }
+                        if (uiState.editingImages.isNotEmpty()) {
+                            LazyRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                items(uiState.editingImages.size) { index ->
+                                    Box(Modifier
+                                        .size(60.dp)
+                                        .clip(RoundedCornerShape(4.dp))) {
+                                        AsyncImage(
+                                            model = uiState.editingImages[index],
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        IconButton(
+                                            onClick = { viewModel.removeEditingImage(index) },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(18.dp)
+                                                .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                                        ) {
+                                            Icon(Icons.Default.Close, "移除", Modifier.size(10.dp), tint = Color.White)
+>>>>>>> 98534a590a330b1b40c9d6626d305658e5f0f1b2
                                         }
                                     }
                                 }
@@ -3224,6 +3342,7 @@ private suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap) = with
     }
 }
 
+<<<<<<< HEAD
 /**
  * 输入栏内的引用/编辑提示条。
  *
@@ -3284,6 +3403,8 @@ private fun ComposerContextChip(
     }
 }
 
+=======
+>>>>>>> 98534a590a330b1b40c9d6626d305658e5f0f1b2
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class
@@ -3904,4 +4025,8 @@ private fun MarkdownBadge(
             }
         }
     }
+<<<<<<< HEAD
 }
+=======
+}
+>>>>>>> 98534a590a330b1b40c9d6626d305658e5f0f1b2
